@@ -111,7 +111,7 @@ async function loadData(){
     const [r,i,v,lk]=await Promise.all([
       sb.from("restaurants").select("*").order("created_at",{ascending:false}),
       sb.from("menu_items").select("*").order("created_at"),
-      sb.from("reviews").select("*,profiles(display_name,animal_emoji)").order("created_at",{ascending:false}),
+      sb.from("reviews").select("*,profiles!reviews_user_id_fkey(display_name,animal_emoji)").order("created_at",{ascending:false}),
       sb.from("review_likes").select("review_id,user_id")
     ]);
     if(r.error||i.error||v.error) throw (r.error||i.error||v.error);
@@ -337,6 +337,7 @@ async function addReview(itemId,rating,comment,anonymous,animal){ const unit=ani
 let authAction="login";
 $("#loginBtn").onclick=()=>authAction="login";
 $("#registerBtn").onclick=()=>authAction="register";
+$("#cancelAuthBtn").onclick=()=>authAction="cancel";
 $("#authForm").onsubmit=async e=>{
   if(authAction==="cancel") return;
   e.preventDefault();
