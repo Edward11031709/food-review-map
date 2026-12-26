@@ -49,9 +49,16 @@ async function sha256(text){
 
 /* ---------- 地圖（Leaflet + OpenStreetMap，開源） ---------- */
 const map = L.map("map").setView([23.7,120.9],8);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+// 預設簡約淺色地圖（CARTO Positron，資料來自 OpenStreetMap），右上角可切回標準地圖
+const minimalLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",{
+  maxZoom:20, subdomains:"abcd",
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+});
+const standardLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
   maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-}).addTo(map);
+});
+minimalLayer.addTo(map);
+L.control.layers({"簡約地圖":minimalLayer,"標準地圖":standardLayer}).addTo(map);
 let markers=[], pendingMarker=null;
 map.on("click",e=>{
   state.pendingPin=e.latlng;
