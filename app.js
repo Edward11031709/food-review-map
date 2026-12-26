@@ -3,7 +3,7 @@ const live = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
 const sb = live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 
 const inviteToken = new URLSearchParams(location.search).get("invite") || "";
-const state = { user: null, restaurants: [], items: [], reviews: [], selectedId: null, pendingPin: null, animalFilter: "", unitFilter: "" };
+const state = { user: null, restaurants: [], items: [], reviews: [], likes: [], selectedId: null, pendingPin: null, animalFilter: "", unitFilter: "" };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
@@ -12,7 +12,7 @@ const ANIMAL_NAMES={"🐈‍⬛":"黑貓","🐟":"魚","🦊":"狐狸","🐱":"�
 // 種類：黑貓屬於貓，篩選「貓」會包含黑貓與貓
 const ANIMAL_SPECIES={"🐈‍⬛":"貓","🐱":"貓","🦁":"貓","🐶":"犬","🐺":"犬","🦊":"犬","🐟":"水生","🐙":"水生","🦉":"鳥","🐤":"鳥","🦆":"鳥","🐰":"兔","🐼":"熊","🐷":"豬","🐸":"蛙","🐢":"龜","🦄":"傳說"};
 const unitOf=a=>ANIMAL_UNITS[a]||"分";
-const fmtRating=v=>`${v.animal_emoji||"🐾"} ${(+v.rating).toString().replace(/\.0$/,"")}${v.rating_unit||unitOf(v.animal_emoji)}`;
+const fmtRating=v=>v.rating_unit==="星"?"⭐".repeat(+v.rating):`${v.animal_emoji||"🐾"} ${(+v.rating).toString().replace(/\.0$/,"")}${v.rating_unit||unitOf(v.animal_emoji)}`;
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),3200); }
 
 /* ---------- 本機示範模式資料 ---------- */
@@ -108,13 +108,14 @@ $("#searchBtn").onclick=async()=>{
 /* ---------- 資料載入 ---------- */
 async function loadData(){
   if(live){
-    const [r,i,v]=await Promise.all([
+    const [r,i,v,lk]=await Promise.all([
       sb.from("restaurants").select("*").order("created_at",{ascending:false}),
       sb.from("menu_items").select("*").order("created_at"),
-      sb.from("reviews").select("*,profiles(display_name,animal_emoji)").order("created_at",{ascending:false})
+      sb.from("reviews").select("*,profiles(display_name,animal_emoji)").order("created_at",{ascending:false}),
+      sb.from("review_likes").select("review_id,user_id")
     ]);
     if(r.error||i.error||v.error) throw (r.error||i.error||v.error);
-    state.restaurants=r.data; state.items=i.data;
+    state.restaurants=r.data; state.items=i.data; state.likes=lk.error?[]:lk.data;
     state.reviews=v.data.map(x=>({...x,author_name:x.is_anonymous?"🎭 匿名食客":((x.profiles?.animal_emoji||"🐾")+" "+(x.profiles?.display_name||"食客"))}));
     const {data:{session}}=await sb.auth.getSession();
     if(session){
@@ -126,7 +127,7 @@ async function loadData(){
         isAdmin:!!prof?.is_admin,name:(hasAnimal?animal+" ":"")+display};
     }else state.user=null;
   }else{
-    state.restaurants=demo.restaurants; state.items=demo.items; state.reviews=demo.reviews;
+    state.restaurants=demo.restaurants; state.items=demo.items; state.reviews=demo.reviews; state.likes=demo.likes||[];
     state.user=demo.session;
   }
   render();
@@ -139,12 +140,14 @@ function visibleReviews(itemId){
 function totalsFor(itemId){
   // 一人最多給 1（0.5 或 1），品項顯示各動物單位的累積，例如「累積 2喵・0.5啵」
   const rs=visibleReviews(itemId);
-  const by={};
-  rs.forEach(r=>{ const k=(r.animal_emoji||"🐾")+"|"+(r.rating_unit||unitOf(r.animal_emoji));
+  const by={}; let starSum=0,starN=0;
+  rs.forEach(r=>{ if(r.rating_unit==="星"){ starSum+=+r.rating; starN++; return; }
+    const k=(r.animal_emoji||"🐾")+"|"+(r.rating_unit||unitOf(r.animal_emoji));
     by[k]=(by[k]||0)+(+r.rating); });
   const parts=Object.entries(by).sort((a,b)=>b[1]-a[1])
     .map(([k,v])=>{ const [animal,unit]=k.split("|");
       return `${animal} ${v.toString().replace(/\.0$/,"")}${unit}`; });
+  if(starN) parts.push(`⭐ ${(starSum/starN).toFixed(1)}（${starN} 人）`);
   return {text:parts.length?"累積 "+parts.join("・"):"還沒有評分",n:rs.length};
 }
 function paws(n){ const full=Math.floor(n); return "🐾".repeat(full)+(n-full>=0.5?"½":""); }
@@ -156,7 +159,7 @@ function render(){
     ?"正式模式：帳號、餐廳、品項與評論都存在 Supabase。"
     :"示範模式：還沒填 Supabase 設定，資料只存在這台裝置。填好 config.js 就會變正式模式。";
   $("#authBox").innerHTML=state.user
-    ?`<span>👋 ${esc(state.user.name)}</span> ${state.user.isAdmin?'<button class="ghost" id="inviteLinkBtn">產生動物邀請連結</button>':""} <button class="ghost" id="logoutBtn">登出</button>`
+    ?`<span>👋 ${esc(state.user.name)}</span> ${(state.user.isAdmin||state.user.hasAnimal)?'<button class="ghost" id="inviteLinkBtn">產生動物邀請連結</button>':""} <button class="ghost" id="logoutBtn">登出</button>`
     :`<button id="openAuthBtn">註冊／登入</button>`;
   const open=$("#openAuthBtn"); if(open) open.onclick=()=>$("#authDialog").showModal();
   const out=$("#logoutBtn"); if(out) out.onclick=logout;
@@ -204,15 +207,16 @@ function renderDetail(){
         <b>${esc(a.text)}</b>（${a.n} 則評論）
         ${i.description?`<div class="muted small">${esc(i.description)}</div>`:""}
         ${rs.map(v=>`<div class="review"><b>${esc(fmtRating(v))}</b> ${esc(v.comment)}
-          <div class="muted small">— ${esc(v.author_name||"食客")}・${new Date(v.created_at).toLocaleDateString("zh-TW")}</div></div>`).join("")}
+          <div class="muted small">— ${esc(v.author_name||"食客")}・${new Date(v.created_at).toLocaleDateString("zh-TW")}
+          <button type="button" class="ghost likeBtn" data-review="${v.id}">👍 ${state.likes.filter(l=>l.review_id===v.id).length}${state.user&&state.likes.some(l=>l.review_id===v.id&&l.user_id===state.user.id)?" 已讚":""}</button></div></div>`).join("")}
         ${(state.animalFilter||state.unitFilter)&&!rs.length?'<p class="muted small">這個篩選下還沒有評論。</p>':""}
         <form class="reviewForm" data-item="${i.id}">
           <div class="row">${state.user?.hasAnimal?`<select name="animal" class="animalPick">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}（${ANIMAL_SPECIES[a]}）</option>`).join("")}</select>`:'<span class="animalPick" data-plain="1"></span>'}
-          <select name="rating">${[1,0.5].map(n=>`<option value="${n}">${n}</option>`).join("")}</select>
-          <span class="unitLabel" style="align-self:center;font-weight:700">喵</span>
+          <select name="rating">${state.user?.hasAnimal?[1,0.5].map(n=>`<option value="${n}">${n}</option>`).join(""):[5,4,3,2,1].map(n=>`<option value="${n}">${"⭐".repeat(n)}</option>`).join("")}</select>
+          <span class="unitLabel" style="align-self:center;font-weight:700">${state.user?.hasAnimal?"喵":""}</span>
           <button>寫評論</button></div>
           <textarea name="comment" required placeholder="這道品項好吃嗎？口感、份量、值不值…"></textarea>
-          <label class="small"><input type="checkbox" name="anonymous" style="width:auto"> 🎭 匿名評論（不顯示名字、後台也不存你的帳號；沒登入也可以匿名評，匿名評論送出後不能修改或刪除）</label>
+          <p class="muted small">評論需要註冊登入；一般會員打星星，動物會員用叫聲單位。</p>
         </form></div>`;
     }).join(""):'<p class="muted">還沒有品項，登入後新增第一個吧。</p>'}
     <details><summary>＋ 新增品項</summary>
@@ -226,22 +230,16 @@ function renderDetail(){
     const pick=f.querySelector(".animalPick"), label=f.querySelector(".unitLabel");
     const plain=!state.user?.hasAnimal;
     if(!plain&&state.user?.animal&&pick.value!==undefined) pick.value=state.user.animal;
-    const sync=()=>{ const anon=f.anonymous.checked;
-      if(pick.tagName==="SELECT") pick.style.display=anon?"none":"";
-      label.textContent=(plain||anon)?"分":unitOf(pick.value); };
+    const sync=()=>{ label.textContent=plain?"":unitOf(pick.value); };
     if(pick.tagName==="SELECT") pick.onchange=sync;
-    f.anonymous.onchange=sync; sync();
+    sync();
     f.onsubmit=async e=>{
     e.preventDefault();
-    const anonymous=f.anonymous.checked;
-    if(!anonymous&&!state.user) return needLogin();
-    if(anonymous){
-      const done=JSON.parse(localStorage.getItem("food-anon-reviewed")||"[]");
-      if(done.includes(f.dataset.item)) return toast("你已經匿名評過這個品項了，一人最多給 1");
-    }
-    await addReview(f.dataset.item,+f.rating.value,f.comment.value.trim(),anonymous,(anonymous||!state.user?.hasAnimal)?"👤":pick.value);
+    if(!state.user) return needLogin();
+    await addReview(f.dataset.item,+f.rating.value,f.comment.value.trim(),false,state.user?.hasAnimal?pick.value:"👤");
     };
   });
+  document.querySelectorAll(".likeBtn").forEach(b=>b.onclick=()=>toggleLike(b.dataset.review));
   $("#itemForm").onsubmit=async e=>{
     e.preventDefault();
     if(!state.user) return needLogin();
@@ -286,7 +284,24 @@ async function addItem(restaurantId,name,price,description){
     await loadData(); toast("品項已新增");
   }catch(err){ toast("新增品項失敗："+err.message); }
 }
-async function addReview(itemId,rating,comment,anonymous,animal){ const unit=unitOf(animal);
+async function toggleLike(reviewId){
+  if(!state.user) return needLogin();
+  try{
+    const mine=state.likes.some(l=>l.review_id===reviewId&&l.user_id===state.user.id);
+    if(live){
+      const q=mine?sb.from("review_likes").delete().eq("review_id",reviewId).eq("user_id",state.user.id)
+                  :sb.from("review_likes").insert({review_id:reviewId,user_id:state.user.id});
+      const {error}=await q; if(error) throw error;
+    }else{
+      demo.likes=demo.likes||[];
+      demo.likes=mine?demo.likes.filter(l=>!(l.review_id===reviewId&&l.user_id===state.user.id))
+                     :[...demo.likes,{review_id:reviewId,user_id:state.user.id}];
+      demoSave();
+    }
+    await loadData();
+  }catch(err){ toast("按讚失敗："+err.message); }
+}
+async function addReview(itemId,rating,comment,anonymous,animal){ const unit=animal==="👤"?"星":unitOf(animal);
   try{
     if(live){
       if(anonymous){
