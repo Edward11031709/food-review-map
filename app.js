@@ -3,6 +3,7 @@ const live = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
 const sb = live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 
 const inviteToken = new URLSearchParams(location.search).get("invite") || "";
+const inviteAnimal = new URLSearchParams(location.search).get("animal") || "";
 const state = { user: null, restaurants: [], items: [], reviews: [], likes: [], selectedId: null, pendingPin: null, animalFilter: "", unitFilter: "" };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -159,7 +160,7 @@ function render(){
     ?"正式模式：帳號、餐廳、品項與評論都存在 Supabase。"
     :"示範模式：還沒填 Supabase 設定，資料只存在這台裝置。填好 config.js 就會變正式模式。";
   $("#authBox").innerHTML=state.user
-    ?`<span>👋 ${esc(state.user.name)}</span> ${(state.user.isAdmin||state.user.hasAnimal)?'<button class="ghost" id="inviteLinkBtn">產生動物邀請連結</button>':""} <button class="ghost" id="logoutBtn">登出</button>`
+    ?`<span>👋 ${esc(state.user.name)}</span> ${(state.user.isAdmin||state.user.hasAnimal)?`<select id="inviteAnimal" aria-label="邀請對方當什麼動物">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}</option>`).join("")}</select><button class="ghost" id="inviteLinkBtn">邀請當這隻動物</button>`:""} <button class="ghost" id="logoutBtn">登出</button>`
     :`<button id="openAuthBtn">註冊／登入</button>`;
   const open=$("#openAuthBtn"); if(open) open.onclick=()=>$("#authDialog").showModal();
   const out=$("#logoutBtn"); if(out) out.onclick=logout;
@@ -342,7 +343,7 @@ $("#authForm").onsubmit=async e=>{
   if(authAction==="cancel") return;
   e.preventDefault();
   const f=e.target,username=f.username.value.trim().toLowerCase(),password=f.password.value,
-        animal=inviteToken?f.animal.value:"👤",name=f.displayName.value.trim()||username;
+        animal=inviteToken?(inviteAnimal||f.animal.value):"👤",name=f.displayName.value.trim()||username;
   // 不用 Gmail：Supabase Auth 內部需要一個 email 格式的識別碼，
   // 用帳號名稱組一個站內假地址，不寄信、不是任何人的信箱。
   const email=username+"@invite.local";
@@ -393,18 +394,24 @@ $("#unitFilter").onchange=e=>{ state.unitFilter=e.target.value; render(); };
 
 async function makeInviteLink(){
   try{
+    const animal=$("#inviteAnimal")?.value||"🐈‍⬛";
     const code="inv-"+[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,"0")).join("");
     if(live){
-      const {error}=await sb.from("invites").insert({code,note:"animal invite link",max_uses:1});
+      const {error}=await sb.from("invites").insert({code,note:"animal invite link",max_uses:1,animal_emoji:animal});
       if(error) throw error;
     }
-    const link=location.origin+location.pathname+"?invite="+code;
-    try{ await navigator.clipboard.writeText(link); toast("動物邀請連結已複製，傳給對方註冊即可"); }
+    const link=location.origin+location.pathname+"?invite="+code+"&animal="+encodeURIComponent(animal);
+    try{ await navigator.clipboard.writeText(link); toast(`邀請連結已複製：對方註冊後就是 ${animal} ${ANIMAL_NAMES[animal]||""}`); }
     catch{ prompt("複製這個動物邀請連結傳給對方：",link); }
   }catch(err){ toast("產生邀請連結失敗："+err.message); }
 }
 if(inviteToken){
-  const b=$("#inviteBanner"); if(b) b.hidden=false;
-  const af=$("#animalField"); if(af) af.hidden=false;
+  const b=$("#inviteBanner");
+  if(b){ b.hidden=false;
+    if(inviteAnimal&&ANIMAL_NAMES[inviteAnimal])
+      b.textContent=`🎉 你被邀請成為 ${inviteAnimal} ${ANIMAL_NAMES[inviteAnimal]}（${ANIMAL_SPECIES[inviteAnimal]}類）！註冊後就能用叫聲單位評價食物，也是管理員。`;
+  }
+  const af=$("#animalField");
+  if(af){ if(inviteAnimal){ af.value=inviteAnimal; af.hidden=true; } else af.hidden=false; }
 }
 loadData().catch(err=>{ toast("載入失敗："+err.message); render(); });
