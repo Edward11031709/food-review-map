@@ -2,12 +2,15 @@ const cfg = window.APP_CONFIG || {};
 const live = Boolean(cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase);
 const sb = live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey) : null;
 
+const inviteToken = new URLSearchParams(location.search).get("invite") || "";
 const state = { user: null, restaurants: [], items: [], reviews: [], selectedId: null, pendingPin: null, animalFilter: "", unitFilter: "" };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
 const ANIMAL_UNITS={"🐈‍⬛":"喵","🐱":"喵","🐟":"啵","🐙":"啵","🐶":"汪","🦊":"嚶","🐼":"嗯","🐰":"跳","🦉":"咕","🐢":"爬","🦁":"吼","🐷":"哼","🐸":"呱","🦄":"閃","🐤":"啾","🐺":"嗷","🦆":"嘎","🐾":"分"};
 const ANIMAL_NAMES={"🐈‍⬛":"黑貓","🐟":"魚","🦊":"狐狸","🐱":"貓","🐶":"狗","🐼":"熊貓","🐰":"兔子","🦉":"貓頭鷹","🐢":"烏龜","🦁":"獅子","🐷":"小豬","🐸":"青蛙","🦄":"獨角獸","🐙":"章魚","🐤":"小雞","🐺":"狼","🦆":"鴨子"};
+// 種類：黑貓屬於貓，篩選「貓」會包含黑貓與貓
+const ANIMAL_SPECIES={"🐈‍⬛":"貓","🐱":"貓","🦁":"貓","🐶":"犬","🐺":"犬","🦊":"犬","🐟":"水生","🐙":"水生","🦉":"鳥","🐤":"鳥","🦆":"鳥","🐰":"兔","🐼":"熊","🐷":"豬","🐸":"蛙","🐢":"龜","🦄":"傳說"};
 const unitOf=a=>ANIMAL_UNITS[a]||"分";
 const fmtRating=v=>`${v.animal_emoji||"🐾"} ${(+v.rating).toString().replace(/\.0$/,"")}${v.rating_unit||unitOf(v.animal_emoji)}`;
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),3200); }
@@ -49,10 +52,10 @@ async function sha256(text){
 
 /* ---------- 地圖（Leaflet + OpenStreetMap，開源） ---------- */
 const map = L.map("map").setView([23.7,120.9],8);
-// 預設簡約淺色地圖（CARTO Positron，資料來自 OpenStreetMap），右上角可切回標準地圖
-const minimalLayer = L.tileLayer("https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",{
-  maxZoom:20, subdomains:"abcd",
-  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+// 預設簡約地圖：OpenStreetMap 圖磚 + CSS 淡化濾鏡（免 API key），右上角可切回標準地圖
+const minimalLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+  maxZoom:19, className:"minimal-tiles",
+  attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
 });
 const standardLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
   maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
@@ -114,8 +117,14 @@ async function loadData(){
     state.restaurants=r.data; state.items=i.data;
     state.reviews=v.data.map(x=>({...x,author_name:x.is_anonymous?"🎭 匿名食客":((x.profiles?.animal_emoji||"🐾")+" "+(x.profiles?.display_name||"食客"))}));
     const {data:{session}}=await sb.auth.getSession();
-    state.user=session?{id:session.user.id,username:session.user.user_metadata?.username,animal:session.user.user_metadata?.animal_emoji,
-      name:((session.user.user_metadata?.animal_emoji||"🐾")+" "+(session.user.user_metadata?.display_name||session.user.user_metadata?.username||"食客"))}:null;
+    if(session){
+      const {data:prof}=await sb.from("profiles").select("display_name,animal_emoji,has_animal,is_admin").eq("id",session.user.id).maybeSingle();
+      const animal=prof?.animal_emoji||session.user.user_metadata?.animal_emoji||"👤";
+      const hasAnimal=prof?!!prof.has_animal:!!ANIMAL_NAMES[animal];
+      const display=prof?.display_name||session.user.user_metadata?.display_name||session.user.user_metadata?.username||"食客";
+      state.user={id:session.user.id,username:session.user.user_metadata?.username,animal,hasAnimal,
+        isAdmin:!!prof?.is_admin,name:(hasAnimal?animal+" ":"")+display};
+    }else state.user=null;
   }else{
     state.restaurants=demo.restaurants; state.items=demo.items; state.reviews=demo.reviews;
     state.user=demo.session;
@@ -124,7 +133,7 @@ async function loadData(){
 }
 function visibleReviews(itemId){
   return state.reviews.filter(r=>r.menu_item_id===itemId
-    &&(!state.animalFilter||r.animal_emoji===state.animalFilter)
+    &&(!state.animalFilter||(state.animalFilter.startsWith("sp:")?ANIMAL_SPECIES[r.animal_emoji]===state.animalFilter.slice(3):r.animal_emoji===state.animalFilter))
     &&(!state.unitFilter||(r.rating_unit||unitOf(r.animal_emoji))===state.unitFilter));
 }
 function totalsFor(itemId){
@@ -147,10 +156,11 @@ function render(){
     ?"正式模式：帳號、餐廳、品項與評論都存在 Supabase。"
     :"示範模式：還沒填 Supabase 設定，資料只存在這台裝置。填好 config.js 就會變正式模式。";
   $("#authBox").innerHTML=state.user
-    ?`<span>👋 ${esc(state.user.name)}</span> <button class="ghost" id="logoutBtn">登出</button>`
+    ?`<span>👋 ${esc(state.user.name)}</span> ${state.user.isAdmin?'<button class="ghost" id="inviteLinkBtn">產生動物邀請連結</button>':""} <button class="ghost" id="logoutBtn">登出</button>`
     :`<button id="openAuthBtn">註冊／登入</button>`;
   const open=$("#openAuthBtn"); if(open) open.onclick=()=>$("#authDialog").showModal();
   const out=$("#logoutBtn"); if(out) out.onclick=logout;
+  const inv=$("#inviteLinkBtn"); if(inv) inv.onclick=makeInviteLink;
 
   markers.forEach(m=>m.remove()); markers=[];
   state.restaurants.filter(r=>r.lat!=null&&r.lng!=null).forEach(r=>{
@@ -197,7 +207,7 @@ function renderDetail(){
           <div class="muted small">— ${esc(v.author_name||"食客")}・${new Date(v.created_at).toLocaleDateString("zh-TW")}</div></div>`).join("")}
         ${(state.animalFilter||state.unitFilter)&&!rs.length?'<p class="muted small">這個篩選下還沒有評論。</p>':""}
         <form class="reviewForm" data-item="${i.id}">
-          <div class="row"><select name="animal" class="animalPick">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}</option>`).join("")}</select>
+          <div class="row">${state.user?.hasAnimal?`<select name="animal" class="animalPick">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}（${ANIMAL_SPECIES[a]}）</option>`).join("")}</select>`:'<span class="animalPick" data-plain="1"></span>'}
           <select name="rating">${[1,0.5].map(n=>`<option value="${n}">${n}</option>`).join("")}</select>
           <span class="unitLabel" style="align-self:center;font-weight:700">喵</span>
           <button>寫評論</button></div>
@@ -214,9 +224,13 @@ function renderDetail(){
       </form></details>`;
   document.querySelectorAll(".reviewForm").forEach(f=>{
     const pick=f.querySelector(".animalPick"), label=f.querySelector(".unitLabel");
-    if(state.user?.animal) pick.value=state.user.animal;
-    const sync=()=>label.textContent=unitOf(pick.value);
-    pick.onchange=sync; sync();
+    const plain=!state.user?.hasAnimal;
+    if(!plain&&state.user?.animal&&pick.value!==undefined) pick.value=state.user.animal;
+    const sync=()=>{ const anon=f.anonymous.checked;
+      if(pick.tagName==="SELECT") pick.style.display=anon?"none":"";
+      label.textContent=(plain||anon)?"分":unitOf(pick.value); };
+    if(pick.tagName==="SELECT") pick.onchange=sync;
+    f.anonymous.onchange=sync; sync();
     f.onsubmit=async e=>{
     e.preventDefault();
     const anonymous=f.anonymous.checked;
@@ -225,7 +239,7 @@ function renderDetail(){
       const done=JSON.parse(localStorage.getItem("food-anon-reviewed")||"[]");
       if(done.includes(f.dataset.item)) return toast("你已經匿名評過這個品項了，一人最多給 1");
     }
-    await addReview(f.dataset.item,+f.rating.value,f.comment.value.trim(),anonymous,pick.value);
+    await addReview(f.dataset.item,+f.rating.value,f.comment.value.trim(),anonymous,(anonymous||!state.user?.hasAnimal)?"👤":pick.value);
     };
   });
   $("#itemForm").onsubmit=async e=>{
@@ -312,7 +326,7 @@ $("#authForm").onsubmit=async e=>{
   if(authAction==="cancel") return;
   e.preventDefault();
   const f=e.target,username=f.username.value.trim().toLowerCase(),password=f.password.value,
-        inviteCode=f.inviteCode.value.trim(),animal=f.animal.value,name=f.displayName.value.trim()||username;
+        animal=inviteToken?f.animal.value:"👤",name=f.displayName.value.trim()||username;
   // 不用 Gmail：Supabase Auth 內部需要一個 email 格式的識別碼，
   // 用帳號名稱組一個站內假地址，不寄信、不是任何人的信箱。
   const email=username+"@invite.local";
@@ -320,10 +334,9 @@ $("#authForm").onsubmit=async e=>{
     if(!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error("帳號名稱請用英數字或底線，3–20 字");
     if(live){
       if(authAction==="register"){
-        if(!inviteCode) throw new Error("註冊採邀請制，請填邀請碼；沒有邀請碼也可以直接匿名評論");
         const {data,error}=await sb.auth.signUp({email,password,
-          options:{data:{display_name:name,username,animal_emoji:animal,invite_code:inviteCode}}});
-        if(error) throw new Error(error.message.includes("invite")?"邀請碼無效、已用完或已過期":error.message);
+          options:{data:{display_name:name,username,animal_emoji:animal,invite_code:inviteToken||null}}});
+        if(error) throw new Error(error.message.includes("invite")?"邀請連結無效、已用完或已過期，請向管理員索取新的邀請連結":error.message);
         toast(data.session?"註冊成功，已登入":"註冊成功，請直接登入（不用收信）");
       }else{
         const {error}=await sb.auth.signInWithPassword({email,password});
@@ -333,16 +346,14 @@ $("#authForm").onsubmit=async e=>{
     }else{
       const hash=await sha256(username+":"+password);
       if(authAction==="register"){
-        const invite=(demo.invites||[]).find(i=>i.code===inviteCode&&i.used_count<i.max_uses);
-        if(!invite) throw new Error("邀請碼無效或已用完（示範模式邀請碼：WELCOME）；沒有邀請碼也可以直接匿名評論");
         if(demo.users.some(u=>u.username===username)) throw new Error("這個帳號名稱已被使用，請直接登入或換一個");
-        invite.used_count++;
-        const user={id:uid(),username,name,animal,hash}; demo.users.push(user);
-        demo.session={id:user.id,username,animal,name:animal+" "+name}; toast("註冊成功，已登入（示範模式）");
+        const hasAnimal=!!inviteToken;
+        const user={id:uid(),username,name,animal,hasAnimal,hash}; demo.users.push(user);
+        demo.session={id:user.id,username,animal,hasAnimal,name:(hasAnimal?animal+" ":"")+name}; toast("註冊成功，已登入（示範模式）");
       }else{
         const user=demo.users.find(u=>u.username===username&&u.hash===hash);
         if(!user) throw new Error("帳號名稱或密碼不正確（示範模式帳號只存在這台裝置）");
-        demo.session={id:user.id,username,animal:user.animal,name:(user.animal||"🐾")+" "+user.name}; toast("登入成功");
+        demo.session={id:user.id,username,animal:user.animal,hasAnimal:!!user.hasAnimal,name:(user.hasAnimal?(user.animal||"🐾")+" ":"")+user.name}; toast("登入成功");
       }
       demoSave();
     }
@@ -356,11 +367,28 @@ async function logout(){
 if(live) sb.auth.onAuthStateChange(()=>loadData().catch(()=>{}));
 
 $("#animalFilter").innerHTML='<option value="">全部動物</option>'
-  +Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">只看 ${a} ${ANIMAL_NAMES[a]}</option>`).join("");
+  +[...new Set(Object.values(ANIMAL_SPECIES))].map(sp=>`<option value="sp:${sp}">只看${sp}類</option>`).join("")
+  +Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">只看 ${a} ${ANIMAL_NAMES[a]}（${ANIMAL_SPECIES[a]}）</option>`).join("");
 $("#unitFilter").innerHTML='<option value="">全部叫聲</option>'
   +[...new Set(Object.values(ANIMAL_UNITS))].filter(u=>u!=="分")
     .map(u=>`<option value="${u}">只看「${u}」</option>`).join("");
 $("#animalFilter").onchange=e=>{ state.animalFilter=e.target.value; render(); };
 $("#unitFilter").onchange=e=>{ state.unitFilter=e.target.value; render(); };
 
+async function makeInviteLink(){
+  try{
+    const code="inv-"+[...crypto.getRandomValues(new Uint8Array(12))].map(b=>b.toString(16).padStart(2,"0")).join("");
+    if(live){
+      const {error}=await sb.from("invites").insert({code,note:"animal invite link",max_uses:1});
+      if(error) throw error;
+    }
+    const link=location.origin+location.pathname+"?invite="+code;
+    try{ await navigator.clipboard.writeText(link); toast("動物邀請連結已複製，傳給對方註冊即可"); }
+    catch{ prompt("複製這個動物邀請連結傳給對方：",link); }
+  }catch(err){ toast("產生邀請連結失敗："+err.message); }
+}
+if(inviteToken){
+  const b=$("#inviteBanner"); if(b) b.hidden=false;
+  const af=$("#animalField"); if(af) af.hidden=false;
+}
 loadData().catch(err=>{ toast("載入失敗："+err.message); render(); });

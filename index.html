@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>美食地圖評論</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=20261226c">
+<link rel="stylesheet" href="styles.css?v=20261226d">
 </head>
 <body>
 <header>
@@ -71,11 +71,12 @@
 
 <dialog id="authDialog">
   <form id="authForm" method="dialog">
-    <h2 id="authTitle">登入／邀請註冊</h2>
-    <p class="muted small">評論開放大家自由發表，不用註冊、不用 Gmail，勾「匿名評論」就能直接評。帳號採邀請制：收到邀請碼的人才能註冊，註冊只用帳號名稱＋密碼，不用 Gmail。</p>
-    <input name="displayName" placeholder="動物暱稱（註冊時填），例如：小狐狸阿哲">
-    <select name="animal" aria-label="選擇你的動物">
-      <option value="🐈‍⬛">🐈‍⬛ 黑貓（評分單位：喵）</option><option value="🐟">🐟 魚（評分單位：啵）</option>
+    <h2 id="authTitle">登入／註冊</h2>
+    <p class="muted small">評論開放大家自由發表，不用註冊、不用 Gmail，勾「匿名評論」就能直接評。一般註冊只用帳號名稱＋密碼；收到管理員邀請連結的人，註冊時可以選動物暱稱，評分會用動物的叫聲單位（例如 1 喵、0.5 啵）。</p>
+    <p id="inviteBanner" class="banner" hidden>🎉 你收到動物邀請連結！註冊時選一隻動物，就能用動物暱稱與叫聲單位評論。</p>
+    <input name="displayName" placeholder="暱稱（註冊時填），例如：阿哲">
+    <select name="animal" id="animalField" aria-label="選擇你的動物" hidden>
+      <option value="🐈‍⬛">🐈‍⬛ 黑貓（種類：貓，評分單位：喵）</option><option value="🐟">🐟 魚（評分單位：啵）</option>
       <option value="🦊">🦊 狐狸（嚶）</option><option value="🐱">🐱 貓（喵）</option>
       <option value="🐶">🐶 狗</option><option value="🐼">🐼 熊貓</option>
       <option value="🐰">🐰 兔子</option><option value="🦉">🦉 貓頭鷹</option>
@@ -85,7 +86,6 @@
       <option value="🐤">🐤 小雞（啾）</option><option value="🐺">🐺 狼（嗷）</option><option value="🦆">🦆 鴨子（嘎）</option>
     </select>
     <input name="username" required pattern="[A-Za-z0-9_]{3,20}" placeholder="帳號名稱 *（英數字或底線，3–20 字）">
-    <input name="inviteCode" placeholder="邀請碼（註冊時必填，登入不用填）">
     <input name="password" type="password" required minlength="6" placeholder="密碼（至少 6 碼）*">
     <div class="row">
       <button value="login" id="loginBtn">登入</button>
@@ -100,7 +100,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=20261226c"></script>
-<script src="app.js?v=20261226c"></script>
+<script src="config.js?v=20261226d"></script>
+<script src="app.js?v=20261226d"></script>
 </body>
 </html>

@@ -26,3 +26,6 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 #toast.show{opacity:1}
 summary{cursor:pointer;font-weight:700}
 @media(max-width:860px){main{grid-template-columns:1fr}#map{height:52vh}header{position:static}}
+
+/* 簡約地圖：淡化圖磚色彩 */
+.minimal-tiles { filter: saturate(0.3) brightness(1.06) contrast(0.92); }
