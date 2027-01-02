@@ -171,7 +171,7 @@ function render(){
   $("#modeBanner").className="banner"+(live?" live":"");
   $("#modeBanner").textContent=live?"":"示範模式（資料只存在這台裝置）";
   $("#authBox").innerHTML=state.user
-    ?`<span>👋 ${esc(state.user.name)}</span> ${(state.user.isAdmin||state.user.hasAnimal)?`<select id="inviteAnimal" aria-label="邀請對方當什麼動物">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}</option>`).join("")}</select><button class="ghost" id="inviteLinkBtn">邀請當這隻動物</button>`:""} <button class="ghost" id="logoutBtn">登出</button>`
+    ?`<span>👋 ${esc(state.user.name)}</span> ${(state.user.isAdmin||state.user.hasAnimal)?`<select id="inviteAnimal" aria-label="邀請的動物">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}</option>`).join("")}</select><button class="ghost" id="inviteLinkBtn">產生邀請連結</button>`:""} <button class="ghost" id="logoutBtn">登出</button>`
     :`<button id="openAuthBtn">註冊／登入</button>`;
   const open=$("#openAuthBtn"); if(open) open.onclick=()=>$("#authDialog").showModal();
   const out=$("#logoutBtn"); if(out) out.onclick=logout;
