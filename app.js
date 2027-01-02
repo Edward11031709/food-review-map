@@ -227,6 +227,7 @@ function renderDetail(){
         <button type="button" class="ghost likeBtn" data-review="${v.id}">👍 ${state.likes.filter(l=>l.review_id===v.id).length}${state.user&&state.likes.some(l=>l.review_id===v.id&&l.user_id===state.user.id)?" 已讚":""}</button></div></div>`).join("")}
       ${(state.animalFilter||state.unitFilter)&&!rs.length?'<p class="muted small">這個篩選下還沒有評論。</p>':""}
       <form class="reviewForm" data-item="${cur.id}">
+        <div class="muted small">給「${esc(cur.name)}」評分</div>
         <div class="row">${state.user?.hasAnimal?`<select name="animal" class="animalPick">${Object.keys(ANIMAL_NAMES).map(x=>`<option value="${x}">${x} ${ANIMAL_NAMES[x]}</option>`).join("")}</select>`:'<span class="animalPick" data-plain="1"></span>'}
         <select name="rating">${state.user?.hasAnimal?[1,0.5].map(n=>`<option value="${n}">${n}</option>`).join(""):[5,4,3,2,1].map(n=>`<option value="${n}">${"⭐".repeat(n)}</option>`).join("")}</select>
         <span class="unitLabel" style="align-self:center;font-weight:700">${state.user?.hasAnimal?"喵":""}</span>
@@ -245,7 +246,9 @@ function renderDetail(){
     const pick=f.querySelector(".animalPick"), label=f.querySelector(".unitLabel");
     const plain=!state.user?.hasAnimal;
     if(!plain&&state.user?.animal&&pick.value!==undefined) pick.value=state.user.animal;
-    const sync=()=>{ label.textContent=plain?"":unitOf(pick.value); };
+    const ratingSel=f.querySelector('select[name="rating"]');
+    const sync=()=>{ label.textContent="";
+      if(!plain) ratingSel.innerHTML=[1,0.5].map(n=>`<option value="${n}">${n}${unitOf(pick.value)}</option>`).join(""); };
     if(pick.tagName==="SELECT") pick.onchange=sync;
     sync();
     f.onsubmit=async e=>{
