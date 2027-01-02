@@ -213,7 +213,7 @@ window.selectRestaurant=(id,pan=true)=>{
 window.selectItem=id=>{ state.selectedItemId=id; renderDetail(); };
 function renderDetail(){
   const r=state.restaurants.find(x=>x.id===state.selectedId);
-  if(!r){ $("#detail").innerHTML='<p class="muted">先選店家</p>'; return; }
+  if(!r){ $("#detail").innerHTML='<div class="muted small">選品項</div><p class="muted">先選店家；還沒有店家就先新增一間（可順手填第一個品項）。</p>'; return; }
   const items=state.items.filter(i=>i.restaurant_id===r.id);
   if(!items.some(i=>i.id===state.selectedItemId)) state.selectedItemId=items[0]?.id||null;
   const cur=items.find(i=>i.id===state.selectedItemId);
@@ -295,12 +295,15 @@ $("#restaurantForm").onsubmit=async e=>{
     }else{
       const rec={id:uid(),...row}; demo.restaurants.unshift(rec); demoSave(); state.selectedId=rec.id;
     }
+    const firstItem=f.firstItem.value.trim();
     f.reset(); $("#pinStatus").style.display="";
     state.pendingPin=null; state.pendingAddress="";
     if(pendingMarker){ pendingMarker.remove(); pendingMarker=null; }
     updatePinStatus();
     state.selectedItemId=null;
-    await loadData(); toast("店家已新增");
+    await loadData();
+    if(firstItem&&state.selectedId) await addItem(state.selectedId,firstItem,null,"");
+    else toast("店家已新增");
   }catch(err){ toast("新增失敗："+err.message); }
 };
 async function addItem(restaurantId,name,price,description){
