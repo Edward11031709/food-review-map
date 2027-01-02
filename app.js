@@ -145,9 +145,15 @@ function visibleReviews(itemId){
     &&(!state.animalFilter||(state.animalFilter.startsWith("sp:")?ANIMAL_SPECIES[r.animal_emoji]===state.animalFilter.slice(3):r.animal_emoji===state.animalFilter))
     &&(!state.unitFilter||unitForReview(r)===state.unitFilter));
 }
-function totalsFor(itemId){
-  // 一人最多給 1（0.5 或 1），品項顯示各動物單位的累積，例如「累積 2喵・0.5啵」
-  const rs=visibleReviews(itemId);
+function totalsFor(itemId){ return totalsText(visibleReviews(itemId)); }
+function totalsForRestaurant(restaurantId){
+  const ids=new Set(state.items.filter(i=>i.restaurant_id===restaurantId).map(i=>i.id));
+  return totalsText(state.reviews.filter(v=>ids.has(v.menu_item_id)
+    &&(!state.animalFilter||(state.animalFilter.startsWith("sp:")?ANIMAL_SPECIES[v.animal_emoji]===state.animalFilter.slice(3):v.animal_emoji===state.animalFilter))
+    &&(!state.unitFilter||unitForReview(v)===state.unitFilter)));
+}
+function totalsText(rs){
+  // 一人對一品項最多給 1（0.5 或 1），顯示各動物單位的累積，例如「累積 2喵・0.5啵」
   const by={}; let starSum=0,starN=0;
   rs.forEach(r=>{ if(r.rating_unit==="星"){ starSum+=+r.rating; starN++; return; }
     const k=(r.animal_emoji||"🐾")+"|"+unitForReview(r);
@@ -186,9 +192,10 @@ function render(){
   $("#restaurantList").innerHTML=list.length?list.map(r=>{
     const items=state.items.filter(i=>i.restaurant_id===r.id);
     const n=state.reviews.filter(v=>items.some(i=>i.id===v.menu_item_id)).length;
+    const tot=totalsForRestaurant(r.id);
     return `<div class="restaurant ${r.id===state.selectedId?"active":""}" onclick="selectRestaurant('${r.id}')">
       <b>${esc(r.name)}</b><span class="tag">${r.kind==="chain"?"連鎖":esc(r.category||"餐廳")}</span>
-      <div class="muted small">${items.length} 個品項・${n} 則評論</div></div>`;
+      <div class="muted small">${items.length} 個品項・${n} 則評論${tot.n?`・店家${esc(tot.text)}`:""}</div></div>`;
   }).join(""):'<p class="muted">還沒有店家</p>';
   renderDetail();
 }
@@ -214,6 +221,7 @@ function renderDetail(){
   const rs=cur?visibleReviews(cur.id):[];
   $("#detail").innerHTML=`
     <h3>${esc(r.name)}<span class="tag">${r.kind==="chain"?"連鎖":esc(r.category||"餐廳")}</span></h3>
+    ${(()=>{const t=totalsForRestaurant(r.id);return t.n?`<p class="muted small">店家${esc(t.text)}（${t.n} 則）</p>`:"";})()}
     ${r.kind!=="chain"&&r.address?`<p class="muted small">${esc(r.address)}</p>`:""}
     ${items.length?`
     <div class="muted small">選品項</div>
