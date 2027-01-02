@@ -4,16 +4,17 @@ const sb = live ? window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnon
 
 const inviteToken = new URLSearchParams(location.search).get("invite") || "";
 const inviteAnimal = new URLSearchParams(location.search).get("animal") || "";
-const state = { user: null, restaurants: [], items: [], reviews: [], likes: [], selectedId: null, pendingPin: null, animalFilter: "", unitFilter: "" };
+const state = { user: null, restaurants: [], items: [], reviews: [], likes: [], selectedId: null, selectedItemId: null, pendingPin: null, pendingAddress: "", animalFilter: "", unitFilter: "" };
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random();
-const ANIMAL_UNITS={"🐈‍⬛":"喵","🐱":"喵","🐟":"啵","🐙":"啵","🐶":"汪","🦊":"嚶","🐼":"嗯","🐰":"跳","🦉":"咕","🐢":"爬","🦁":"吼","🐷":"哼","🐸":"呱","🦄":"閃","🐤":"啾","🐺":"嗷","🦆":"嘎","🐾":"分"};
+const ANIMAL_UNITS={"🐈‍⬛":"喵","🐱":"喵","🐟":"啵","🐙":"啵","🐶":"汪","🦊":"嚶","🐼":"咩","🐰":"噗","🦉":"咕","🐢":"咚","🦁":"嗷","🐷":"哼","🐸":"呱","🦄":"虹","🐤":"啾","🐺":"嗚","🦆":"嘎","🐾":"分"};
 const ANIMAL_NAMES={"🐈‍⬛":"黑貓","🐟":"魚","🦊":"狐狸","🐱":"貓","🐶":"狗","🐼":"熊貓","🐰":"兔子","🦉":"貓頭鷹","🐢":"烏龜","🦁":"獅子","🐷":"小豬","🐸":"青蛙","🦄":"獨角獸","🐙":"章魚","🐤":"小雞","🐺":"狼","🦆":"鴨子"};
 // 種類：黑貓屬於貓，篩選「貓」會包含黑貓與貓
 const ANIMAL_SPECIES={"🐈‍⬛":"貓","🐱":"貓","🦁":"貓","🐶":"犬","🐺":"犬","🦊":"犬","🐟":"水生","🐙":"水生","🦉":"鳥","🐤":"鳥","🦆":"鳥","🐰":"兔","🐼":"熊","🐷":"豬","🐸":"蛙","🐢":"龜","🦄":"傳說"};
 const unitOf=a=>ANIMAL_UNITS[a]||"分";
-const fmtRating=v=>v.rating_unit==="星"?"⭐".repeat(+v.rating):`${v.animal_emoji||"🐾"} ${(+v.rating).toString().replace(/\.0$/,"")}${v.rating_unit||unitOf(v.animal_emoji)}`;
+const unitForReview=v=>v.rating_unit==="星"?"星":unitOf(v.animal_emoji);
+const fmtRating=v=>v.rating_unit==="星"?"⭐".repeat(+v.rating):`${v.animal_emoji||"🐾"} ${(+v.rating).toString().replace(/\.0$/,"")}${unitForReview(v)}`;
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); setTimeout(()=>t.classList.remove("show"),3200); }
 
 /* ---------- 本機示範模式資料 ---------- */
@@ -72,19 +73,26 @@ minimalLayer.on("tileerror",()=>{
 });
 L.control.layers({"簡約地圖":minimalLayer,"標準地圖":standardLayer}).addTo(map);
 let markers=[], pendingMarker=null;
-map.on("click",e=>{
-  state.pendingPin=e.latlng;
+function updatePinStatus(){
+  const el=$("#pinStatus"); if(!el) return;
+  el.textContent=state.pendingPin
+    ?"已選位置"+(state.pendingAddress?"："+state.pendingAddress:"")
+    :"未選位置";
+}
+function setPendingPin(latlng,address=""){
+  state.pendingPin=latlng; state.pendingAddress=address;
   if(pendingMarker) pendingMarker.remove();
-  pendingMarker=L.marker(e.latlng).addTo(map).bindPopup("新餐廳位置").openPopup();
-  const f=$("#restaurantForm");
-  f.lat.value=e.latlng.lat.toFixed(6); f.lng.value=e.latlng.lng.toFixed(6);
+  pendingMarker=L.marker(latlng).addTo(map).bindPopup("新店家位置").openPopup();
   $("#addRestaurantCard").open=true;
-  toast("已放圖釘，填餐廳名稱就能新增；連鎖商家不用標位置");
-});
+  updatePinStatus();
+}
+map.on("click",e=>{ setPendingPin(e.latlng); toast("已選位置，填店家名稱"); });
 $("#locateBtn").onclick=()=>{
   if(!navigator.geolocation) return toast("這台裝置不支援定位");
-  navigator.geolocation.getCurrentPosition(p=>map.setView([p.coords.latitude,p.coords.longitude],15),
-    ()=>toast("定位失敗，請檢查瀏覽器權限"));
+  navigator.geolocation.getCurrentPosition(p=>{
+      const ll=L.latLng(p.coords.latitude,p.coords.longitude);
+      map.setView(ll,16); setPendingPin(ll); toast("已用你的位置");
+    },()=>toast("定位失敗"));
 };
 $("#searchBtn").onclick=async()=>{
   const q=$("#placeSearch").value.trim(); if(!q) return;
@@ -92,18 +100,17 @@ $("#searchBtn").onclick=async()=>{
   try{
     const url="https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=tw&q="+encodeURIComponent(q);
     const rows=await (await fetch(url)).json();
-    $("#searchResults").innerHTML=rows.length?"":'<p class="muted">找不到這個地點，換個關鍵字試試。</p>';
+    $("#searchResults").innerHTML=rows.length?"":'<p class="muted">找不到地點</p>';
     rows.forEach(r=>{
       const b=document.createElement("button"); b.textContent=r.display_name;
       b.onclick=()=>{
-        const lat=+r.lat,lng=+r.lon; map.setView([lat,lng],16);
-        map.fire("click",{latlng:L.latLng(lat,lng)});
-        $("#restaurantForm").address.value=r.display_name;
+        const ll=L.latLng(+r.lat,+r.lon); map.setView(ll,16);
+        setPendingPin(ll,r.display_name);
         $("#searchResults").innerHTML="";
       };
       $("#searchResults").appendChild(b);
     });
-  }catch(e){ $("#searchResults").innerHTML='<p class="muted">地點搜尋暫時失敗，請直接點地圖放圖釘。</p>'; }
+  }catch(e){ $("#searchResults").innerHTML='<p class="muted">搜尋失敗，請點地圖選位置</p>'; }
 };
 
 /* ---------- 資料載入 ---------- */
@@ -136,14 +143,14 @@ async function loadData(){
 function visibleReviews(itemId){
   return state.reviews.filter(r=>r.menu_item_id===itemId
     &&(!state.animalFilter||(state.animalFilter.startsWith("sp:")?ANIMAL_SPECIES[r.animal_emoji]===state.animalFilter.slice(3):r.animal_emoji===state.animalFilter))
-    &&(!state.unitFilter||(r.rating_unit||unitOf(r.animal_emoji))===state.unitFilter));
+    &&(!state.unitFilter||unitForReview(r)===state.unitFilter));
 }
 function totalsFor(itemId){
   // 一人最多給 1（0.5 或 1），品項顯示各動物單位的累積，例如「累積 2喵・0.5啵」
   const rs=visibleReviews(itemId);
   const by={}; let starSum=0,starN=0;
   rs.forEach(r=>{ if(r.rating_unit==="星"){ starSum+=+r.rating; starN++; return; }
-    const k=(r.animal_emoji||"🐾")+"|"+(r.rating_unit||unitOf(r.animal_emoji));
+    const k=(r.animal_emoji||"🐾")+"|"+unitForReview(r);
     by[k]=(by[k]||0)+(+r.rating); });
   const parts=Object.entries(by).sort((a,b)=>b[1]-a[1])
     .map(([k,v])=>{ const [animal,unit]=k.split("|");
@@ -156,9 +163,7 @@ function paws(n){ const full=Math.floor(n); return "🐾".repeat(full)+(n-full>=
 /* ---------- 畫面 ---------- */
 function render(){
   $("#modeBanner").className="banner"+(live?" live":"");
-  $("#modeBanner").textContent=live
-    ?"正式模式：帳號、餐廳、品項與評論都存在 Supabase。"
-    :"示範模式：還沒填 Supabase 設定，資料只存在這台裝置。填好 config.js 就會變正式模式。";
+  $("#modeBanner").textContent=live?"":"示範模式（資料只存在這台裝置）";
   $("#authBox").innerHTML=state.user
     ?`<span>👋 ${esc(state.user.name)}</span> ${(state.user.isAdmin||state.user.hasAnimal)?`<select id="inviteAnimal" aria-label="邀請對方當什麼動物">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}</option>`).join("")}</select><button class="ghost" id="inviteLinkBtn">邀請當這隻動物</button>`:""} <button class="ghost" id="logoutBtn">登出</button>`
     :`<button id="openAuthBtn">註冊／登入</button>`;
@@ -169,7 +174,7 @@ function render(){
   markers.forEach(m=>m.remove()); markers=[];
   state.restaurants.filter(r=>r.lat!=null&&r.lng!=null).forEach(r=>{
     const m=L.marker([r.lat,r.lng]).addTo(map)
-      .bindPopup(`<b>${esc(r.name)}</b><br>${esc(r.category||"")}<br><button onclick="selectRestaurant('${r.id}')">看品項與評論</button>`);
+      .bindPopup(`<b>${esc(r.name)}</b><br>${esc(r.category||"")}<br><button onclick="selectRestaurant('${r.id}')">選品項</button>`);
     m.on("click",()=>selectRestaurant(r.id,false));
     markers.push(m);
   });
@@ -182,49 +187,58 @@ function render(){
     const items=state.items.filter(i=>i.restaurant_id===r.id);
     const n=state.reviews.filter(v=>items.some(i=>i.id===v.menu_item_id)).length;
     return `<div class="restaurant ${r.id===state.selectedId?"active":""}" onclick="selectRestaurant('${r.id}')">
-      <b>${esc(r.name)}</b><span class="tag">${r.kind==="chain"?"連鎖・免標位置":esc(r.category||"餐廳")}</span>
-      <div class="muted small">${r.kind==="chain"?"不用標分店位置，直接評品項":esc(r.address||"已標在地圖上")}・${items.length} 個品項・${n} 則評論</div></div>`;
-  }).join(""):'<p class="muted">還沒有餐廳，點地圖新增，或新增連鎖商家。</p>';
+      <b>${esc(r.name)}</b><span class="tag">${r.kind==="chain"?"連鎖":esc(r.category||"餐廳")}</span>
+      <div class="muted small">${items.length} 個品項・${n} 則評論</div></div>`;
+  }).join(""):'<p class="muted">還沒有店家</p>';
   renderDetail();
 }
 window.selectRestaurant=(id,pan=true)=>{
   state.selectedId=id;
   const r=state.restaurants.find(x=>x.id===id);
+  const items=state.items.filter(i=>i.restaurant_id===id);
+  const q=$("#filterInput").value.trim().toLowerCase();
+  const hit=q?items.find(i=>i.name.toLowerCase().includes(q)):null;
+  state.selectedItemId=(hit||items[0])?.id||null;
   if(pan&&r&&r.lat!=null) map.setView([r.lat,r.lng],16);
   render();
   $("#detailCard").scrollIntoView({behavior:"smooth",block:"nearest"});
 };
+window.selectItem=id=>{ state.selectedItemId=id; renderDetail(); };
 function renderDetail(){
   const r=state.restaurants.find(x=>x.id===state.selectedId);
-  if(!r){ $("#detail").innerHTML=""; return; }
+  if(!r){ $("#detail").innerHTML='<p class="muted">先選店家</p>'; return; }
   const items=state.items.filter(i=>i.restaurant_id===r.id);
+  if(!items.some(i=>i.id===state.selectedItemId)) state.selectedItemId=items[0]?.id||null;
+  const cur=items.find(i=>i.id===state.selectedItemId);
+  const a=cur?totalsFor(cur.id):null;
+  const rs=cur?visibleReviews(cur.id):[];
   $("#detail").innerHTML=`
-    <h3>${esc(r.name)}<span class="tag">${r.kind==="chain"?"連鎖商家":esc(r.category||"餐廳")}</span></h3>
-    <p class="muted small">${r.kind==="chain"?"連鎖品項評論，不綁單一分店位置。":esc(r.address||"")}</p>
-    ${items.length?items.map(i=>{
-      const a=totalsFor(i.id);
-      const rs=visibleReviews(i.id);
-      return `<div class="item"><b>${esc(i.name)}</b> ${i.price!=null?`・NT$${esc(i.price)}`:""}
-        <b>${esc(a.text)}</b>（${a.n} 則評論）
-        ${i.description?`<div class="muted small">${esc(i.description)}</div>`:""}
-        ${rs.map(v=>`<div class="review"><b>${esc(fmtRating(v))}</b> ${esc(v.comment)}
-          <div class="muted small">— ${esc(v.author_name||"食客")}・${new Date(v.created_at).toLocaleDateString("zh-TW")}
-          <button type="button" class="ghost likeBtn" data-review="${v.id}">👍 ${state.likes.filter(l=>l.review_id===v.id).length}${state.user&&state.likes.some(l=>l.review_id===v.id&&l.user_id===state.user.id)?" 已讚":""}</button></div></div>`).join("")}
-        ${(state.animalFilter||state.unitFilter)&&!rs.length?'<p class="muted small">這個篩選下還沒有評論。</p>':""}
-        <form class="reviewForm" data-item="${i.id}">
-          <div class="row">${state.user?.hasAnimal?`<select name="animal" class="animalPick">${Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">${a} ${ANIMAL_NAMES[a]}（${ANIMAL_SPECIES[a]}）</option>`).join("")}</select>`:'<span class="animalPick" data-plain="1"></span>'}
-          <select name="rating">${state.user?.hasAnimal?[1,0.5].map(n=>`<option value="${n}">${n}</option>`).join(""):[5,4,3,2,1].map(n=>`<option value="${n}">${"⭐".repeat(n)}</option>`).join("")}</select>
-          <span class="unitLabel" style="align-self:center;font-weight:700">${state.user?.hasAnimal?"喵":""}</span>
-          <button>寫評論</button></div>
-          <textarea name="comment" required placeholder="這道品項好吃嗎？口感、份量、值不值…"></textarea>
-          <p class="muted small">評論需要註冊登入；一般會員打星星，動物會員用叫聲單位。</p>
-        </form></div>`;
-    }).join(""):'<p class="muted">還沒有品項，登入後新增第一個吧。</p>'}
+    <h3>${esc(r.name)}<span class="tag">${r.kind==="chain"?"連鎖":esc(r.category||"餐廳")}</span></h3>
+    ${r.kind!=="chain"&&r.address?`<p class="muted small">${esc(r.address)}</p>`:""}
+    ${items.length?`
+    <div class="muted small">選品項</div>
+    <div class="itemChips">${items.map(i=>
+      `<button type="button" class="chip ${i.id===state.selectedItemId?"active":""}" onclick="selectItem('${i.id}')">${esc(i.name)}</button>`).join("")}</div>
+    <div class="item"><b>${esc(cur.name)}</b> ${cur.price!=null?`・NT$${esc(cur.price)}`:""}
+      <b>${esc(a.text)}</b>（${a.n} 則）
+      ${cur.description?`<div class="muted small">${esc(cur.description)}</div>`:""}
+      ${rs.map(v=>`<div class="review"><b>${esc(fmtRating(v))}</b> ${esc(v.comment)}
+        <div class="muted small">— ${esc(v.author_name||"食客")}・${new Date(v.created_at).toLocaleDateString("zh-TW")}
+        <button type="button" class="ghost likeBtn" data-review="${v.id}">👍 ${state.likes.filter(l=>l.review_id===v.id).length}${state.user&&state.likes.some(l=>l.review_id===v.id&&l.user_id===state.user.id)?" 已讚":""}</button></div></div>`).join("")}
+      ${(state.animalFilter||state.unitFilter)&&!rs.length?'<p class="muted small">這個篩選下還沒有評論。</p>':""}
+      <form class="reviewForm" data-item="${cur.id}">
+        <div class="row">${state.user?.hasAnimal?`<select name="animal" class="animalPick">${Object.keys(ANIMAL_NAMES).map(x=>`<option value="${x}">${x} ${ANIMAL_NAMES[x]}</option>`).join("")}</select>`:'<span class="animalPick" data-plain="1"></span>'}
+        <select name="rating">${state.user?.hasAnimal?[1,0.5].map(n=>`<option value="${n}">${n}</option>`).join(""):[5,4,3,2,1].map(n=>`<option value="${n}">${"⭐".repeat(n)}</option>`).join("")}</select>
+        <span class="unitLabel" style="align-self:center;font-weight:700">${state.user?.hasAnimal?"喵":""}</span>
+        <button>寫評論</button></div>
+        <textarea name="comment" required placeholder="寫下感想…"></textarea>
+      </form></div>`
+    :'<p class="muted">還沒有品項</p>'}
     <details><summary>＋ 新增品項</summary>
       <form id="itemForm">
-        <input name="name" required placeholder="品項名稱 *，例如：珍珠奶茶（大杯）">
+        <input name="name" required placeholder="品項名稱 *">
         <input name="price" type="number" min="0" placeholder="價格 NT$（可留空）">
-        <input name="description" placeholder="簡單描述（可留空）">
+        <input name="description" placeholder="描述（可留空）">
         <button>新增品項</button>
       </form></details>`;
   document.querySelectorAll(".reviewForm").forEach(f=>{
@@ -248,11 +262,10 @@ function renderDetail(){
     await addItem(r.id,f.name.value.trim(),f.price.value?+f.price.value:null,f.description.value.trim());
   };
 }
-function needLogin(){ toast("先註冊／登入，才能新增與評論"); $("#authDialog").showModal(); }
+function needLogin(){ toast("先登入"); $("#authDialog").showModal(); }
 $("#filterInput").oninput=render;
 $("#kindSelect").onchange=e=>{
-  const chain=e.target.value==="chain";
-  $("#coordRow").style.display=chain?"none":"flex";
+  $("#pinStatus").style.display=e.target.value==="chain"?"none":"";
 };
 
 /* ---------- 新增資料 ---------- */
@@ -260,10 +273,10 @@ $("#restaurantForm").onsubmit=async e=>{
   e.preventDefault();
   if(!state.user) return needLogin();
   const f=e.target, kind=f.kind.value;
-  const lat=f.lat.value?+f.lat.value:null, lng=f.lng.value?+f.lng.value:null;
-  if(kind!=="chain"&&(lat==null||lng==null)) return toast("一般餐廳要先點地圖放圖釘；連鎖商家請選「連鎖商家」");
+  if(kind!=="chain"&&!state.pendingPin) return toast("先點地圖或按「我的位置」選位置");
   const row={kind,name:f.name.value.trim(),category:f.category.value.trim()||null,
-    address:f.address.value.trim()||null,lat:kind==="chain"?null:lat,lng:kind==="chain"?null:lng};
+    address:kind==="chain"?null:(state.pendingAddress||null),
+    lat:kind==="chain"?null:state.pendingPin.lat,lng:kind==="chain"?null:state.pendingPin.lng};
   try{
     if(live){
       const {data,error}=await sb.from("restaurants").insert({...row,created_by:state.user.id}).select().single();
@@ -271,17 +284,23 @@ $("#restaurantForm").onsubmit=async e=>{
     }else{
       const rec={id:uid(),...row}; demo.restaurants.unshift(rec); demoSave(); state.selectedId=rec.id;
     }
-    f.reset(); $("#coordRow").style.display="flex";
-    await loadData(); toast(kind==="chain"?"連鎖商家已新增，可以加品項評論了":"餐廳已標到地圖上");
+    f.reset(); $("#pinStatus").style.display="";
+    state.pendingPin=null; state.pendingAddress="";
+    if(pendingMarker){ pendingMarker.remove(); pendingMarker=null; }
+    updatePinStatus();
+    state.selectedItemId=null;
+    await loadData(); toast("店家已新增");
   }catch(err){ toast("新增失敗："+err.message); }
 };
 async function addItem(restaurantId,name,price,description){
   try{
     if(live){
-      const {error}=await sb.from("menu_items").insert(
-        {restaurant_id:restaurantId,name,price,description:description||null,created_by:state.user.id});
+      const {data,error}=await sb.from("menu_items").insert(
+        {restaurant_id:restaurantId,name,price,description:description||null,created_by:state.user.id}).select().single();
       if(error) throw error;
-    }else{ demo.items.push({id:uid(),restaurant_id:restaurantId,name,price,description}); demoSave(); }
+      state.selectedItemId=data.id;
+    }else{ const rec={id:uid(),restaurant_id:restaurantId,name,price,description};
+      demo.items.push(rec); demoSave(); state.selectedItemId=rec.id; }
     await loadData(); toast("品項已新增");
   }catch(err){ toast("新增品項失敗："+err.message); }
 }
@@ -330,7 +349,7 @@ async function addReview(itemId,rating,comment,anonymous,animal){ const unit=ani
       if(!done.includes(itemId)){ done.push(itemId);
         localStorage.setItem("food-anon-reviewed",JSON.stringify(done)); }
     }
-    await loadData(); toast(anonymous?"匿名評論已送出 🎭":"評論已送出，謝謝分享");
+    await loadData(); toast("評論已送出");
   }catch(err){ toast("評論失敗："+err.message); }
 }
 
@@ -354,7 +373,7 @@ $("#authForm").onsubmit=async e=>{
         const {data,error}=await sb.auth.signUp({email,password,
           options:{data:{display_name:name,username,animal_emoji:animal,invite_code:inviteToken||null}}});
         if(error) throw new Error(error.message.includes("invite")?"邀請連結無效、已用完或已過期，請向管理員索取新的邀請連結":error.message);
-        toast(data.session?"註冊成功，已登入":"註冊成功，請直接登入（不用收信）");
+        toast(data.session?"註冊成功，已登入":"註冊成功，請登入");
       }else{
         const {error}=await sb.auth.signInWithPassword({email,password});
         if(error) throw new Error("帳號名稱或密碼不正確");
@@ -385,7 +404,7 @@ if(live) sb.auth.onAuthStateChange(()=>loadData().catch(()=>{}));
 
 $("#animalFilter").innerHTML='<option value="">全部動物</option>'
   +[...new Set(Object.values(ANIMAL_SPECIES))].map(sp=>`<option value="sp:${sp}">只看${sp}類</option>`).join("")
-  +Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">只看 ${a} ${ANIMAL_NAMES[a]}（${ANIMAL_SPECIES[a]}）</option>`).join("");
+  +Object.keys(ANIMAL_NAMES).map(a=>`<option value="${a}">只看 ${a} ${ANIMAL_NAMES[a]}</option>`).join("");
 $("#unitFilter").innerHTML='<option value="">全部叫聲</option>'
   +[...new Set(Object.values(ANIMAL_UNITS))].filter(u=>u!=="分")
     .map(u=>`<option value="${u}">只看「${u}」</option>`).join("");
@@ -401,15 +420,15 @@ async function makeInviteLink(){
       if(error) throw error;
     }
     const link=location.origin+location.pathname+"?invite="+code+"&animal="+encodeURIComponent(animal);
-    try{ await navigator.clipboard.writeText(link); toast(`邀請連結已複製：對方註冊後就是 ${animal} ${ANIMAL_NAMES[animal]||""}`); }
-    catch{ prompt("複製這個動物邀請連結傳給對方：",link); }
+    try{ await navigator.clipboard.writeText(link); toast(`邀請連結已複製（${animal} ${ANIMAL_NAMES[animal]||""}）`); }
+    catch{ prompt("邀請連結：",link); }
   }catch(err){ toast("產生邀請連結失敗："+err.message); }
 }
 if(inviteToken){
   const b=$("#inviteBanner");
   if(b){ b.hidden=false;
     if(inviteAnimal&&ANIMAL_NAMES[inviteAnimal])
-      b.textContent=`🎉 你被邀請成為 ${inviteAnimal} ${ANIMAL_NAMES[inviteAnimal]}（${ANIMAL_SPECIES[inviteAnimal]}類）！註冊後就能用叫聲單位評價食物，也是管理員。`;
+      b.textContent=`🎉 你被邀請成為 ${inviteAnimal} ${ANIMAL_NAMES[inviteAnimal]}`;
   }
   const af=$("#animalField");
   if(af){ if(inviteAnimal){ af.value=inviteAnimal; af.hidden=true; } else af.hidden=false; }

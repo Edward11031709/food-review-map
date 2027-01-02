@@ -5,13 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>美食地圖評論</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="styles.css?v=20261226k">
+<link rel="stylesheet" href="styles.css?v=20270102a">
 </head>
 <body>
 <header>
   <div>
     <h1>美食地圖評論</h1>
-    <p>在地圖上標餐廳，對每一道品項留下你的評分</p>
   </div>
   <div id="authBox"></div>
 </header>
@@ -21,49 +20,42 @@
 <main>
   <section class="mapPanel">
     <div class="searchRow">
-      <input id="placeSearch" placeholder="搜尋地點或地址，例如：台北車站、逢甲夜市">
+      <input id="placeSearch" placeholder="搜尋地點">
       <button id="searchBtn">搜尋地點</button>
       <button id="locateBtn" class="ghost">我的位置</button>
     </div>
     <div id="searchResults"></div>
     <div id="map"></div>
-    <p class="hint">點地圖任一處放下圖釘，就能把那個位置新增成餐廳。地圖資料 © OpenStreetMap contributors。</p>
+    <p class="hint">點地圖選位置</p>
   </section>
 
   <section class="sidePanel">
     <div class="card">
-      <h2>餐廳</h2>
-      <input id="filterInput" placeholder="篩選餐廳、品項…">
+      <h2>店家</h2>
+      <input id="filterInput" placeholder="搜尋店家、品項">
       <div class="row">
         <select id="animalFilter" aria-label="只看某一種動物"></select>
         <select id="unitFilter" aria-label="只看某一種叫聲"></select>
       </div>
-      <p class="muted small">可以只看某一種動物，或只看某種叫聲（例如只看「喵」會包含黑貓和貓，只看「啵」會包含魚和章魚）。累積分數也會跟著篩選。</p>
       <div id="restaurantList"></div>
     </div>
 
     <div class="card" id="detailCard">
-      <h2>選一間餐廳看品項</h2>
-      <p class="muted">點地圖上的圖釘，或點左邊清單。</p>
+      <h2>選店家，再選品項</h2>
       <div id="detail"></div>
     </div>
 
     <details class="card" id="addRestaurantCard">
-      <summary>＋ 新增餐廳／連鎖商家</summary>
+      <summary>＋ 新增店家</summary>
       <form id="restaurantForm">
         <select name="kind" id="kindSelect">
-          <option value="independent">一般餐廳（要在地圖上標位置）</option>
-          <option value="chain">連鎖商家（不用標位置，直接評論品項）</option>
+          <option value="independent">一般餐廳</option>
+          <option value="chain">連鎖商家（免選位置）</option>
         </select>
-        <input name="name" required placeholder="餐廳／連鎖商家名稱 *，例如：麥當勞、鼎泰豐">
-        <input name="category" placeholder="分類，例如：拉麵、夜市小吃、咖啡、速食">
-        <input name="address" placeholder="地址（連鎖商家可留空）">
-        <div class="row" id="coordRow">
-          <input name="lat" placeholder="緯度 lat（點地圖自動填）" inputmode="decimal">
-          <input name="lng" placeholder="經度 lng（點地圖自動填）" inputmode="decimal">
-        </div>
+        <input name="name" required placeholder="店家名稱 *">
+        <input name="category" placeholder="分類（可留空）">
+        <p id="pinStatus" class="muted small">未選位置</p>
         <button>新增</button>
-        <p class="muted small">需要先註冊／登入。一般餐廳請先點地圖放圖釘；連鎖商家不用標位置，新增後就能加品項、寫評論。</p>
       </form>
     </details>
   </section>
@@ -72,21 +64,21 @@
 <dialog id="authDialog">
   <form id="authForm" method="dialog">
     <h2 id="authTitle">登入／註冊</h2>
-    <p class="muted small">評論需要註冊（不用 Gmail，帳號名稱＋密碼即可）。一般會員打星星、可以按讚；收到管理員邀請連結的人，註冊時可以選動物暱稱，評分會用動物的叫聲單位（例如 1 喵、0.5 啵）。</p>
-    <p id="inviteBanner" class="banner" hidden>🎉 你收到動物邀請連結！註冊時選一隻動物，就能用動物暱稱與叫聲單位評論。</p>
-    <input name="displayName" placeholder="暱稱（註冊時填），例如：阿哲">
+    <p class="muted small">不用 Gmail，帳號＋密碼即可。</p>
+    <p id="inviteBanner" class="banner" hidden>🎉 動物邀請連結</p>
+    <input name="displayName" placeholder="暱稱（註冊時填）">
     <select name="animal" id="animalField" aria-label="選擇你的動物" hidden>
-      <option value="🐈‍⬛">🐈‍⬛ 黑貓（種類：貓，評分單位：喵）</option><option value="🐟">🐟 魚（評分單位：啵）</option>
-      <option value="🦊">🦊 狐狸（嚶）</option><option value="🐱">🐱 貓（喵）</option>
+      <option value="🐈‍⬛">🐈‍⬛ 黑貓</option><option value="🐟">🐟 魚</option>
+      <option value="🦊">🦊 狐狸</option><option value="🐱">🐱 貓</option>
       <option value="🐶">🐶 狗</option><option value="🐼">🐼 熊貓</option>
       <option value="🐰">🐰 兔子</option><option value="🦉">🦉 貓頭鷹</option>
       <option value="🐢">🐢 烏龜</option><option value="🦁">🦁 獅子</option>
       <option value="🐷">🐷 小豬</option><option value="🐸">🐸 青蛙</option>
-      <option value="🦄">🦄 獨角獸（閃）</option><option value="🐙">🐙 章魚（啵）</option>
-      <option value="🐤">🐤 小雞（啾）</option><option value="🐺">🐺 狼（嗷）</option><option value="🦆">🦆 鴨子（嘎）</option>
+      <option value="🦄">🦄 獨角獸</option><option value="🐙">🐙 章魚</option>
+      <option value="🐤">🐤 小雞</option><option value="🐺">🐺 狼</option><option value="🦆">🦆 鴨子</option>
     </select>
-    <input name="username" required pattern="[A-Za-z0-9_]{3,20}" placeholder="帳號名稱 *（英數字或底線，3–20 字）">
-    <input name="password" type="password" required minlength="6" placeholder="密碼（至少 6 碼）*">
+    <input name="username" required pattern="[A-Za-z0-9_]{3,20}" placeholder="帳號名稱 *">
+    <input name="password" type="password" required minlength="6" placeholder="密碼 *">
     <div class="row">
       <button value="login" id="loginBtn">登入</button>
       <button value="register" id="registerBtn" class="ghost">註冊新帳號</button>
@@ -100,7 +92,7 @@
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=20261226k"></script>
-<script src="app.js?v=20261226k"></script>
+<script src="config.js?v=20270102a"></script>
+<script src="app.js?v=20270102a"></script>
 </body>
 </html>
